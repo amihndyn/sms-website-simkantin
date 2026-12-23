@@ -1,0 +1,328 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and RBAC role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": {
+          "type": "string",
+          "enum": ["SUPER_ADMIN", "ADMIN_KANTIN", "KASIR", "GUDANG", "BENDAHARA", "SISWA", "ORANG_TUA"]
+        },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE", "SUSPENDED"] },
+        "mustChangePassword": { "type": "boolean" },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "linkedStudentIds": { "type": "array", "description": "Bounded list of up to 10 linked children UIDs for parents." },
+        "phone": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Master student record at SD Islam Al Ikhlas.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nis": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "className": { "type": "string", "maxLength": 32 },
+        "gender": { "type": "string", "enum": ["L", "P"] },
+        "userUid": { "type": "string", "maxLength": 128 },
+        "parentUids": { "type": "array" },
+        "activeCardId": { "type": "string", "maxLength": 128 },
+        "activeCardUidMasked": { "type": "string", "maxLength": 32 },
+        "dailySpendingLimit": { "type": "number" },
+        "weeklySpendingLimit": { "type": "number" },
+        "monthlySpendingLimit": { "type": "number" },
+        "perTransactionLimit": { "type": "number" },
+        "blockedCategories": { "type": "array" },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE", "GRADUATED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nis", "fullName", "className", "status", "dailySpendingLimit", "createdAt", "updatedAt"]
+    },
+    "RfidCard": {
+      "title": "RfidCard",
+      "description": "Registered RFID card mapped to at most one active student.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 64, "pattern": "^[A-Z0-9]+$" },
+        "uidMasked": { "type": "string", "maxLength": 32 },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentNis": { "type": "string", "maxLength": 32 },
+        "studentClass": { "type": "string", "maxLength": 32 },
+        "cardType": { "type": "string", "enum": ["MIFARE_CLASSIC", "MIFARE_DESFIRE", "EM4100", "OTHER"] },
+        "status": {
+          "type": "string",
+          "enum": ["UNREGISTERED", "ACTIVE", "BLOCKED", "LOST", "DAMAGED", "REPLACED", "INACTIVE"]
+        },
+        "registeredBy": { "type": "string", "maxLength": 128 },
+        "registeredAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "notes": { "type": "string", "maxLength": 300 }
+      },
+      "required": ["uid", "uidMasked", "studentId", "studentName", "cardType", "status", "registeredBy", "registeredAt", "updatedAt"]
+    },
+    "RfidDevice": {
+      "title": "RfidDevice",
+      "description": "Configured RFID Reader device (USB HID, Web Serial, or ESP32 Gateway).",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 100 },
+        "location": { "type": "string", "maxLength": 120 },
+        "readerType": { "type": "string", "maxLength": 64 },
+        "mode": { "type": "string", "enum": ["USB_HID", "USB_SERIAL", "ESP32_GATEWAY"] },
+        "baudRate": { "type": "number" },
+        "status": { "type": "string", "enum": ["ONLINE", "OFFLINE", "CONNECTED", "DISCONNECTED", "ERROR"] },
+        "active": { "type": "boolean" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deviceId", "name", "location", "mode", "status", "active", "updatedAt"]
+    },
+    "Wallet": {
+      "title": "Wallet",
+      "description": "Server-authoritative internal student digital wallet.",
+      "type": "object",
+      "properties": {
+        "walletId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "balance": { "type": "number" },
+        "dailySpendingLimit": { "type": "number" },
+        "spentToday": { "type": "number" },
+        "lastSpentDate": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["ACTIVE", "FROZEN", "BLOCKED"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["walletId", "studentId", "balance", "dailySpendingLimit", "status", "updatedAt"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Immutable financial ledger entry for every wallet mutation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "walletId": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "type": { "type": "string", "enum": ["TOP_UP", "PURCHASE", "REFUND", "ADJUSTMENT", "REVERSAL"] },
+        "amount": { "type": "number" },
+        "balanceBefore": { "type": "number" },
+        "balanceAfter": { "type": "number" },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 240 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "walletId", "studentId", "type", "amount", "balanceBefore", "balanceAfter", "referenceId", "actorUid", "createdAt"]
+    },
+    "TopupRequest": {
+      "title": "TopupRequest",
+      "description": "Manual transfer top-up request submitted by parent for verification.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "parentUid": { "type": "string", "maxLength": 128 },
+        "parentName": { "type": "string", "maxLength": 120 },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "enum": ["MANUAL_TRANSFER", "CASHIER", "PAYMENT_GATEWAY"] },
+        "proofNote": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "studentId", "parentUid", "amount", "method", "status", "createdAt", "updatedAt"]
+    },
+    "ProductCategory": {
+      "title": "ProductCategory",
+      "description": "Canteen menu categories.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 200 },
+        "sortOrder": { "type": "number" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["id", "name", "active"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Canteen menu item with selling price, cost price, and stock count.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sku": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "categoryId": { "type": "string", "maxLength": 64 },
+        "categoryName": { "type": "string", "maxLength": 80 },
+        "price": { "type": "number" },
+        "costPrice": { "type": "number" },
+        "stock": { "type": "number" },
+        "minStock": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 24 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "description": { "type": "string", "maxLength": 300 },
+        "expiryDate": { "type": "string", "maxLength": 24 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "sku", "name", "categoryId", "price", "stock", "minStock", "unit", "active", "updatedAt"]
+    },
+    "InventoryMovement": {
+      "title": "InventoryMovement",
+      "description": "Immutable inventory ledger movement record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 120 },
+        "type": { "type": "string", "enum": ["IN", "OUT", "SALE", "DAMAGED", "RETURN", "OPNAME_ADJUST"] },
+        "quantity": { "type": "number" },
+        "stockBefore": { "type": "number" },
+        "stockAfter": { "type": "number" },
+        "reason": { "type": "string", "maxLength": 240 },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "productId", "type", "quantity", "stockBefore", "stockAfter", "actorUid", "createdAt"]
+    },
+    "Sale": {
+      "title": "Sale",
+      "description": "Completed POS sale transaction header.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "receiptNumber": { "type": "string", "maxLength": 64 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentNis": { "type": "string", "maxLength": 32 },
+        "studentClass": { "type": "string", "maxLength": 32 },
+        "cardUidMasked": { "type": "string", "maxLength": 32 },
+        "cashierUid": { "type": "string", "maxLength": 128 },
+        "cashierName": { "type": "string", "maxLength": 120 },
+        "shiftId": { "type": "string", "maxLength": 128 },
+        "deviceId": { "type": "string", "maxLength": 64 },
+        "paymentMethod": { "type": "string", "enum": ["WALLET_RFID", "CASH"] },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "discount": { "type": "number" },
+        "total": { "type": "number" },
+        "balanceBefore": { "type": "number" },
+        "balanceAfter": { "type": "number" },
+        "status": { "type": "string", "enum": ["COMPLETED", "REFUNDED", "REVERSED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "receiptNumber", "idempotencyKey", "cashierUid", "paymentMethod", "subtotal", "total", "status", "createdAt"]
+    },
+    "CashierShift": {
+      "title": "CashierShift",
+      "description": "Cashier opening/closing shift session record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cashierUid": { "type": "string", "maxLength": 128 },
+        "cashierName": { "type": "string", "maxLength": 120 },
+        "deviceId": { "type": "string", "maxLength": 64 },
+        "openingCash": { "type": "number" },
+        "closingCash": { "type": "number" },
+        "expectedCash": { "type": "number" },
+        "cashVariance": { "type": "number" },
+        "totalTransactions": { "type": "number" },
+        "totalWalletSales": { "type": "number" },
+        "totalCashSales": { "type": "number" },
+        "status": { "type": "string", "enum": ["OPEN", "CLOSED"] },
+        "notes": { "type": "string", "maxLength": 300 },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "endedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "cashierUid", "cashierName", "openingCash", "status", "startedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification for transactions, top-ups, low balance, or blocked cards.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["SALE", "TOP_UP", "LOW_BALANCE", "CARD_BLOCKED", "CARD_REPLACED", "LIMIT_REACHED", "SYSTEM"] },
+        "title": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 320 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "recipientUid", "category", "title", "message", "read", "createdAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "School canteen operational configuration and top-up presets.",
+      "type": "object",
+      "properties": {
+        "schoolName": { "type": "string", "maxLength": 120 },
+        "canteenName": { "type": "string", "maxLength": 120 },
+        "operatingHours": { "type": "string", "maxLength": 80 },
+        "minTopupAmount": { "type": "number" },
+        "maxTopupAmount": { "type": "number" },
+        "maxDailyLimitPolicy": { "type": "number" },
+        "lowBalanceThreshold": { "type": "number" },
+        "allowCashOffline": { "type": "boolean" },
+        "requirePinAboveAmount": { "type": "number" },
+        "topupPresets": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["schoolName", "canteenName", "minTopupAmount", "maxTopupAmount", "maxDailyLimitPolicy", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable security and financial audit log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 32 },
+        "action": { "type": "string", "maxLength": 80 },
+        "targetCollection": { "type": "string", "maxLength": 64 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "action", "targetCollection", "targetId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "User profiles and RBAC role assignments" },
+    "/students/{studentId}": { "schema": { "$ref": "#/entities/Student" }, "description": "Student master directory and spending policy" },
+    "/rfid_cards/{cardUid}": { "schema": { "$ref": "#/entities/RfidCard" }, "description": "Active and historical RFID card registrations" },
+    "/rfid_devices/{deviceId}": { "schema": { "$ref": "#/entities/RfidDevice" }, "description": "Registered RFID reader devices" },
+    "/wallets/{walletId}": { "schema": { "$ref": "#/entities/Wallet" }, "description": "Authoritative digital student wallets" },
+    "/wallet_transactions/{txId}": { "schema": { "$ref": "#/entities/WalletTransaction" }, "description": "Immutable wallet debit/credit ledger" },
+    "/topup_requests/{requestId}": { "schema": { "$ref": "#/entities/TopupRequest" }, "description": "Parent manual transfer top-up requests" },
+    "/product_categories/{categoryId}": { "schema": { "$ref": "#/entities/ProductCategory" }, "description": "Canteen menu categories" },
+    "/products/{productId}": { "schema": { "$ref": "#/entities/Product" }, "description": "Canteen products and stock" },
+    "/inventory_movements/{movementId}": { "schema": { "$ref": "#/entities/InventoryMovement" }, "description": "Immutable stock movement history" },
+    "/sales/{saleId}": { "schema": { "$ref": "#/entities/Sale" }, "description": "Completed POS sales records" },
+    "/cashier_shifts/{shiftId}": { "schema": { "$ref": "#/entities/CashierShift" }, "description": "Cashier shift logs" },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "User notifications" },
+    "/system_settings/{settingId}": { "schema": { "$ref": "#/entities/SystemSettings" }, "description": "Canteen policy and settings" },
+    "/audit_logs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable audit trail" }
+  }
+}

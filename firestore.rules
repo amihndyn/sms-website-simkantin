@@ -1,0 +1,504 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Primitive Helpers ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'amihndyn@gmail.com';
+    }
+
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(userDocPath());
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedAdmin() || (hasUserDoc() && get(userDocPath()).data.role == 'SUPER_ADMIN' && get(userDocPath()).data.status == 'ACTIVE');
+    }
+
+    function isAdminKantin() {
+      return isSuperAdmin() || (hasUserDoc() && get(userDocPath()).data.role == 'ADMIN_KANTIN' && get(userDocPath()).data.status == 'ACTIVE');
+    }
+
+    function isKasir() {
+      return isAdminKantin() || (hasUserDoc() && get(userDocPath()).data.role == 'KASIR' && get(userDocPath()).data.status == 'ACTIVE');
+    }
+
+    function isGudang() {
+      return isAdminKantin() || (hasUserDoc() && get(userDocPath()).data.role == 'GUDANG' && get(userDocPath()).data.status == 'ACTIVE');
+    }
+
+    function isBendahara() {
+      return isSuperAdmin() || (hasUserDoc() && get(userDocPath()).data.role == 'BENDAHARA' && get(userDocPath()).data.status == 'ACTIVE');
+    }
+
+    function isStaff() {
+      return isSuperAdmin() || isAdminKantin() || isKasir() || isGudang() || isBendahara();
+    }
+
+    function isLinkedParentOf(studentId) {
+      return hasUserDoc()
+        && get(userDocPath()).data.role == 'ORANG_TUA'
+        && get(userDocPath()).data.status == 'ACTIVE'
+        && ('linkedStudentIds' in get(userDocPath()).data)
+        && (studentId in get(userDocPath()).data.linkedStudentIds);
+    }
+
+    function isStudentSelf(studentId) {
+      return hasUserDoc()
+        && get(userDocPath()).data.role == 'SISWA'
+        && get(userDocPath()).data.status == 'ACTIVE'
+        && ('studentId' in get(userDocPath()).data)
+        && get(userDocPath()).data.studentId == studentId;
+    }
+
+    function isOptString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    // ---- Entity Validation Blueprints ----
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'status', 'mustChangePassword', 'studentId', 'linkedStudentIds', 'phone', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['SUPER_ADMIN', 'ADMIN_KANTIN', 'KASIR', 'GUDANG', 'BENDAHARA', 'SISWA', 'ORANG_TUA']
+        && data.status in ['ACTIVE', 'INACTIVE', 'SUSPENDED']
+        && (!('mustChangePassword' in data) || data.mustChangePassword is bool)
+        && (!('studentId' in data) || isOptString(data.studentId, 128))
+        && (!('linkedStudentIds' in data) || isValidBoundedStringList(data.linkedStudentIds, 10))
+        && (!('phone' in data) || isOptString(data.phone, 32))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudent(data) {
+      return data.keys().hasAll(['id', 'nis', 'fullName', 'className', 'status', 'dailySpendingLimit', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'nis', 'fullName', 'className', 'gender', 'userUid', 'parentUids', 'activeCardId', 'activeCardUidMasked', 'dailySpendingLimit', 'weeklySpendingLimit', 'monthlySpendingLimit', 'perTransactionLimit', 'blockedCategories', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.nis is string && data.nis.size() >= 1 && data.nis.size() <= 32
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.className is string && data.className.size() >= 1 && data.className.size() <= 32
+        && (!('gender' in data) || data.gender in ['L', 'P'])
+        && (!('userUid' in data) || isOptString(data.userUid, 128))
+        && (!('parentUids' in data) || isValidBoundedStringList(data.parentUids, 5))
+        && (!('activeCardId' in data) || isOptString(data.activeCardId, 128))
+        && (!('activeCardUidMasked' in data) || isOptString(data.activeCardUidMasked, 32))
+        && data.dailySpendingLimit is number && data.dailySpendingLimit >= 0 && data.dailySpendingLimit <= 5000000
+        && (!('weeklySpendingLimit' in data) || (data.weeklySpendingLimit is number && data.weeklySpendingLimit >= 0 && data.weeklySpendingLimit <= 25000000))
+        && (!('monthlySpendingLimit' in data) || (data.monthlySpendingLimit is number && data.monthlySpendingLimit >= 0 && data.monthlySpendingLimit <= 100000000))
+        && (!('perTransactionLimit' in data) || (data.perTransactionLimit is number && data.perTransactionLimit >= 0 && data.perTransactionLimit <= 5000000))
+        && (!('blockedCategories' in data) || isValidBoundedStringList(data.blockedCategories, 20))
+        && data.status in ['ACTIVE', 'INACTIVE', 'GRADUATED']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRfidCard(data) {
+      return data.keys().hasAll(['uid', 'uidMasked', 'studentId', 'studentName', 'cardType', 'status', 'registeredBy', 'registeredAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'uidMasked', 'studentId', 'studentName', 'studentNis', 'studentClass', 'cardType', 'status', 'registeredBy', 'registeredAt', 'updatedAt', 'notes'])
+        && data.uid is string && data.uid.size() >= 4 && data.uid.size() <= 64 && data.uid.matches('^[A-Z0-9]+$')
+        && data.uidMasked is string && data.uidMasked.size() <= 32
+        && isValidId(data.studentId)
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120
+        && (!('studentNis' in data) || isOptString(data.studentNis, 32))
+        && (!('studentClass' in data) || isOptString(data.studentClass, 32))
+        && data.cardType in ['MIFARE_CLASSIC', 'MIFARE_DESFIRE', 'EM4100', 'OTHER']
+        && data.status in ['UNREGISTERED', 'ACTIVE', 'BLOCKED', 'LOST', 'DAMAGED', 'REPLACED', 'INACTIVE']
+        && data.registeredBy is string && data.registeredBy.size() <= 128
+        && data.registeredAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('notes' in data) || isOptString(data.notes, 300));
+    }
+
+    function isValidRfidDevice(data) {
+      return data.keys().hasAll(['deviceId', 'name', 'location', 'mode', 'status', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['deviceId', 'name', 'location', 'readerType', 'mode', 'baudRate', 'status', 'active', 'lastSeenAt', 'updatedAt'])
+        && isValidId(data.deviceId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 120
+        && (!('readerType' in data) || isOptString(data.readerType, 64))
+        && data.mode in ['USB_HID', 'USB_SERIAL', 'ESP32_GATEWAY']
+        && (!('baudRate' in data) || (data.baudRate is number && data.baudRate >= 1200 && data.baudRate <= 921600))
+        && data.status in ['ONLINE', 'OFFLINE', 'CONNECTED', 'DISCONNECTED', 'ERROR']
+        && data.active is bool
+        && (!('lastSeenAt' in data) || data.lastSeenAt is timestamp)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWallet(data) {
+      return data.keys().hasAll(['walletId', 'studentId', 'balance', 'dailySpendingLimit', 'status', 'updatedAt'])
+        && data.keys().hasOnly(['walletId', 'studentId', 'studentName', 'balance', 'dailySpendingLimit', 'spentToday', 'lastSpentDate', 'status', 'updatedAt'])
+        && isValidId(data.walletId)
+        && isValidId(data.studentId)
+        && (!('studentName' in data) || isOptString(data.studentName, 120))
+        && data.balance is number && data.balance >= 0 && data.balance <= 100000000
+        && data.dailySpendingLimit is number && data.dailySpendingLimit >= 0 && data.dailySpendingLimit <= 5000000
+        && (!('spentToday' in data) || (data.spentToday is number && data.spentToday >= 0 && data.spentToday <= 5000000))
+        && (!('lastSpentDate' in data) || isOptString(data.lastSpentDate, 16))
+        && data.status in ['ACTIVE', 'FROZEN', 'BLOCKED']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWalletTransaction(data) {
+      return data.keys().hasAll(['id', 'walletId', 'studentId', 'type', 'amount', 'balanceBefore', 'balanceAfter', 'referenceId', 'actorUid', 'createdAt'])
+        && data.keys().hasOnly(['id', 'walletId', 'studentId', 'studentName', 'type', 'amount', 'balanceBefore', 'balanceAfter', 'referenceId', 'idempotencyKey', 'description', 'actorUid', 'actorName', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.walletId)
+        && isValidId(data.studentId)
+        && (!('studentName' in data) || isOptString(data.studentName, 120))
+        && data.type in ['TOP_UP', 'PURCHASE', 'REFUND', 'ADJUSTMENT', 'REVERSAL']
+        && data.amount is number && data.amount > 0 && data.amount <= 50000000
+        && data.balanceBefore is number && data.balanceBefore >= 0
+        && data.balanceAfter is number && data.balanceAfter >= 0
+        && data.referenceId is string && data.referenceId.size() <= 128
+        && (!('idempotencyKey' in data) || isOptString(data.idempotencyKey, 128))
+        && (!('description' in data) || isOptString(data.description, 240))
+        && data.actorUid == request.auth.uid
+        && (!('actorName' in data) || isOptString(data.actorName, 120))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTopupRequest(data) {
+      return data.keys().hasAll(['id', 'studentId', 'parentUid', 'amount', 'method', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'studentId', 'studentName', 'parentUid', 'parentName', 'amount', 'method', 'proofNote', 'status', 'reviewedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.studentId)
+        && (!('studentName' in data) || isOptString(data.studentName, 120))
+        && isValidId(data.parentUid)
+        && (!('parentName' in data) || isOptString(data.parentName, 120))
+        && data.amount is number && data.amount >= 1000 && data.amount <= 10000000
+        && data.method in ['MANUAL_TRANSFER', 'CASHIER', 'PAYMENT_GATEWAY']
+        && (!('proofNote' in data) || isOptString(data.proofNote, 300))
+        && data.status in ['PENDING', 'APPROVED', 'REJECTED']
+        && (!('reviewedBy' in data) || isOptString(data.reviewedBy, 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['id', 'name', 'active'])
+        && data.keys().hasOnly(['id', 'name', 'description', 'sortOrder', 'active'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && (!('description' in data) || isOptString(data.description, 200))
+        && (!('sortOrder' in data) || data.sortOrder is number)
+        && data.active is bool;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['id', 'sku', 'name', 'categoryId', 'price', 'stock', 'minStock', 'unit', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'sku', 'name', 'categoryId', 'categoryName', 'price', 'costPrice', 'stock', 'minStock', 'unit', 'imageUrl', 'description', 'expiryDate', 'active', 'updatedAt'])
+        && isValidId(data.id)
+        && data.sku is string && data.sku.size() >= 1 && data.sku.size() <= 40
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && isValidId(data.categoryId)
+        && (!('categoryName' in data) || isOptString(data.categoryName, 80))
+        && data.price is number && data.price >= 0 && data.price <= 5000000
+        && (!('costPrice' in data) || (data.costPrice is number && data.costPrice >= 0 && data.costPrice <= 5000000))
+        && data.stock is number && data.stock >= 0 && data.stock <= 100000
+        && data.minStock is number && data.minStock >= 0 && data.minStock <= 10000
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 24
+        && (!('imageUrl' in data) || isOptString(data.imageUrl, 500))
+        && (!('description' in data) || isOptString(data.description, 300))
+        && (!('expiryDate' in data) || isOptString(data.expiryDate, 24))
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryMovement(data) {
+      return data.keys().hasAll(['id', 'productId', 'type', 'quantity', 'stockBefore', 'stockAfter', 'actorUid', 'createdAt'])
+        && data.keys().hasOnly(['id', 'productId', 'productName', 'type', 'quantity', 'stockBefore', 'stockAfter', 'reason', 'referenceId', 'actorUid', 'actorName', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.productId)
+        && (!('productName' in data) || isOptString(data.productName, 120))
+        && data.type in ['IN', 'OUT', 'SALE', 'DAMAGED', 'RETURN', 'OPNAME_ADJUST']
+        && data.quantity is number && data.quantity >= 0 && data.quantity <= 100000
+        && data.stockBefore is number && data.stockBefore >= 0
+        && data.stockAfter is number && data.stockAfter >= 0
+        && (!('reason' in data) || isOptString(data.reason, 240))
+        && (!('referenceId' in data) || isOptString(data.referenceId, 128))
+        && data.actorUid == request.auth.uid
+        && (!('actorName' in data) || isOptString(data.actorName, 120))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSale(data) {
+      return data.keys().hasAll(['id', 'receiptNumber', 'idempotencyKey', 'cashierUid', 'paymentMethod', 'subtotal', 'total', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'receiptNumber', 'idempotencyKey', 'studentId', 'studentName', 'studentNis', 'studentClass', 'cardUidMasked', 'cashierUid', 'cashierName', 'shiftId', 'deviceId', 'paymentMethod', 'items', 'subtotal', 'discount', 'total', 'balanceBefore', 'balanceAfter', 'status', 'createdAt'])
+        && isValidId(data.id)
+        && data.receiptNumber is string && data.receiptNumber.size() <= 64
+        && data.idempotencyKey is string && data.idempotencyKey.size() >= 6 && data.idempotencyKey.size() <= 128
+        && (!('studentId' in data) || isOptString(data.studentId, 128))
+        && (!('studentName' in data) || isOptString(data.studentName, 120))
+        && (!('studentNis' in data) || isOptString(data.studentNis, 32))
+        && (!('studentClass' in data) || isOptString(data.studentClass, 32))
+        && (!('cardUidMasked' in data) || isOptString(data.cardUidMasked, 32))
+        && isValidId(data.cashierUid)
+        && (!('cashierName' in data) || isOptString(data.cashierName, 120))
+        && (!('shiftId' in data) || isOptString(data.shiftId, 128))
+        && (!('deviceId' in data) || isOptString(data.deviceId, 64))
+        && data.paymentMethod in ['WALLET_RFID', 'CASH']
+        && (!('items' in data) || (data.items is list && data.items.size() <= 40))
+        && data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 50000000
+        && (!('discount' in data) || (data.discount is number && data.discount >= 0 && data.discount <= 50000000))
+        && data.total is number && data.total >= 0 && data.total <= 50000000
+        && (!('balanceBefore' in data) || (data.balanceBefore is number && data.balanceBefore >= 0))
+        && (!('balanceAfter' in data) || (data.balanceAfter is number && data.balanceAfter >= 0))
+        && data.status in ['COMPLETED', 'REFUNDED', 'REVERSED']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidShift(data) {
+      return data.keys().hasAll(['id', 'cashierUid', 'cashierName', 'openingCash', 'status', 'startedAt'])
+        && data.keys().hasOnly(['id', 'cashierUid', 'cashierName', 'deviceId', 'openingCash', 'closingCash', 'expectedCash', 'cashVariance', 'totalTransactions', 'totalWalletSales', 'totalCashSales', 'status', 'notes', 'startedAt', 'endedAt'])
+        && isValidId(data.id)
+        && isValidId(data.cashierUid)
+        && data.cashierName is string && data.cashierName.size() <= 120
+        && (!('deviceId' in data) || isOptString(data.deviceId, 64))
+        && data.openingCash is number && data.openingCash >= 0 && data.openingCash <= 50000000
+        && (!('closingCash' in data) || (data.closingCash is number && data.closingCash >= 0))
+        && (!('expectedCash' in data) || (data.expectedCash is number && data.expectedCash >= 0))
+        && (!('cashVariance' in data) || data.cashVariance is number)
+        && (!('totalTransactions' in data) || (data.totalTransactions is number && data.totalTransactions >= 0))
+        && (!('totalWalletSales' in data) || (data.totalWalletSales is number && data.totalWalletSales >= 0))
+        && (!('totalCashSales' in data) || (data.totalCashSales is number && data.totalCashSales >= 0))
+        && data.status in ['OPEN', 'CLOSED']
+        && (!('notes' in data) || isOptString(data.notes, 300))
+        && data.startedAt is timestamp
+        && (!('endedAt' in data) || data.endedAt is timestamp);
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'recipientUid', 'category', 'title', 'message', 'read', 'createdAt'])
+        && data.keys().hasOnly(['id', 'recipientUid', 'studentId', 'category', 'title', 'message', 'read', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.recipientUid)
+        && (!('studentId' in data) || isOptString(data.studentId, 128))
+        && data.category in ['SALE', 'TOP_UP', 'LOW_BALANCE', 'CARD_BLOCKED', 'CARD_REPLACED', 'LIMIT_REACHED', 'SYSTEM']
+        && data.title is string && data.title.size() <= 120
+        && data.message is string && data.message.size() <= 320
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['schoolName', 'canteenName', 'minTopupAmount', 'maxTopupAmount', 'maxDailyLimitPolicy', 'updatedAt'])
+        && data.keys().hasOnly(['schoolName', 'canteenName', 'operatingHours', 'minTopupAmount', 'maxTopupAmount', 'maxDailyLimitPolicy', 'lowBalanceThreshold', 'allowCashOffline', 'requirePinAboveAmount', 'topupPresets', 'updatedAt'])
+        && data.schoolName is string && data.schoolName.size() <= 120
+        && data.canteenName is string && data.canteenName.size() <= 120
+        && (!('operatingHours' in data) || isOptString(data.operatingHours, 80))
+        && data.minTopupAmount is number && data.minTopupAmount >= 1000
+        && data.maxTopupAmount is number && data.maxTopupAmount >= data.minTopupAmount
+        && data.maxDailyLimitPolicy is number && data.maxDailyLimitPolicy >= 1000
+        && (!('lowBalanceThreshold' in data) || data.lowBalanceThreshold is number)
+        && (!('allowCashOffline' in data) || data.allowCashOffline is bool)
+        && (!('requirePinAboveAmount' in data) || data.requirePinAboveAmount is number)
+        && (!('topupPresets' in data) || (data.topupPresets is list && data.topupPresets.size() <= 10))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'actorUid', 'action', 'targetCollection', 'targetId', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorUid', 'actorName', 'actorRole', 'action', 'targetCollection', 'targetId', 'summary', 'createdAt'])
+        && isValidId(data.id)
+        && data.actorUid == request.auth.uid
+        && (!('actorName' in data) || isOptString(data.actorName, 120))
+        && (!('actorRole' in data) || isOptString(data.actorRole, 32))
+        && data.action is string && data.action.size() <= 80
+        && data.targetCollection is string && data.targetCollection.size() <= 64
+        && data.targetId is string && data.targetId.size() <= 128
+        && data.summary is string && data.summary.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    // ---- Collection Rules ----
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isSignedIn() && (request.auth.uid == userId || isSuperAdmin() || isAdminKantin() || isBendahara()));
+      allow list: if isSuperAdmin() || isAdminKantin() || isBendahara();
+      allow create: if isValidId(userId) && isSignedIn() && isValidUserProfile(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+        isSuperAdmin() ||
+        (request.auth.uid == userId && incoming().uid == userId && (
+          (isBootstrappedAdmin() && incoming().role == 'SUPER_ADMIN') ||
+          (!isBootstrappedAdmin() && incoming().role in ['SISWA', 'ORANG_TUA'])
+        ))
+      );
+      allow update: if isValidId(userId) && isSignedIn() && isValidUserProfile(incoming()) && incoming().updatedAt == request.time && incoming().createdAt == existing().createdAt && incoming().uid == existing().uid && (
+        isSuperAdmin() ||
+        (request.auth.uid == userId && incoming().role == existing().role && incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'mustChangePassword', 'updatedAt']))
+      );
+      allow delete: if isValidId(userId) && isSuperAdmin();
+    }
+
+    match /students/{studentId} {
+      allow get: if isValidId(studentId) && (isStaff() || isStudentSelf(studentId) || isLinkedParentOf(studentId));
+      allow list: if isStaff() || (isSignedIn() && (request.auth.uid in resource.data.parentUids || resource.data.userUid == request.auth.uid));
+      allow create: if isValidId(studentId) && isAdminKantin() && isValidStudent(incoming()) && incoming().id == studentId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(studentId) && isSignedIn() && isValidStudent(incoming()) && incoming().updatedAt == request.time && incoming().createdAt == existing().createdAt && incoming().id == existing().id && (
+        isAdminKantin() ||
+        (isLinkedParentOf(studentId) && incoming().diff(existing()).affectedKeys().hasOnly(['dailySpendingLimit', 'weeklySpendingLimit', 'monthlySpendingLimit', 'perTransactionLimit', 'blockedCategories', 'updatedAt']))
+      );
+      allow delete: if isValidId(studentId) && isSuperAdmin();
+    }
+
+    match /rfid_cards/{cardUid} {
+      allow get: if isValidId(cardUid) && (isStaff() || isStudentSelf(resource.data.studentId) || isLinkedParentOf(resource.data.studentId));
+      allow list: if isStaff() || (isSignedIn() && (isStudentSelf(resource.data.studentId) || isLinkedParentOf(resource.data.studentId)));
+      allow create: if isValidId(cardUid) && isAdminKantin() && isValidRfidCard(incoming()) && incoming().uid == cardUid && incoming().registeredAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(cardUid) && isSignedIn() && isValidRfidCard(incoming()) && incoming().uid == existing().uid && incoming().registeredAt == existing().registeredAt && incoming().updatedAt == request.time && (
+        isAdminKantin() ||
+        (isLinkedParentOf(existing().studentId) && incoming().status in ['BLOCKED', 'LOST'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']))
+      );
+      allow delete: if isValidId(cardUid) && isSuperAdmin();
+    }
+
+    match /rfid_devices/{deviceId} {
+      allow get: if isValidId(deviceId) && isStaff();
+      allow list: if isStaff();
+      allow create: if isValidId(deviceId) && isSuperAdmin() && isValidRfidDevice(incoming()) && incoming().deviceId == deviceId && incoming().updatedAt == request.time;
+      allow update: if isValidId(deviceId) && isSignedIn() && isValidRfidDevice(incoming()) && incoming().deviceId == existing().deviceId && incoming().updatedAt == request.time && (
+        isSuperAdmin() ||
+        (isKasir() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastSeenAt', 'updatedAt']))
+      );
+      allow delete: if isValidId(deviceId) && isSuperAdmin();
+    }
+
+    match /wallets/{walletId} {
+      allow get: if isValidId(walletId) && (isStaff() || isStudentSelf(resource.data.studentId) || isLinkedParentOf(resource.data.studentId));
+      allow list: if isStaff() || (isSignedIn() && (isStudentSelf(resource.data.studentId) || isLinkedParentOf(resource.data.studentId)));
+      allow create: if isValidId(walletId) && isAdminKantin() && isValidWallet(incoming()) && incoming().walletId == walletId && incoming().updatedAt == request.time;
+      allow update: if isValidId(walletId) && isSignedIn() && isValidWallet(incoming()) && incoming().walletId == existing().walletId && incoming().studentId == existing().studentId && incoming().updatedAt == request.time && (
+        isSuperAdmin() ||
+        isAdminKantin() ||
+        (isKasir() && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'spentToday', 'lastSpentDate', 'updatedAt'])) ||
+        (isLinkedParentOf(existing().studentId) && incoming().diff(existing()).affectedKeys().hasOnly(['dailySpendingLimit', 'status', 'updatedAt']) && incoming().status in ['ACTIVE', 'FROZEN'])
+      );
+      allow delete: if isValidId(walletId) && isSuperAdmin();
+    }
+
+    match /wallet_transactions/{txId} {
+      allow get: if isValidId(txId) && (isStaff() || isStudentSelf(resource.data.studentId) || isLinkedParentOf(resource.data.studentId));
+      allow list: if isStaff() || (isSignedIn() && (isStudentSelf(resource.data.studentId) || isLinkedParentOf(resource.data.studentId)));
+      allow create: if isValidId(txId) && isKasir() && isValidWalletTransaction(incoming()) && incoming().id == txId && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /topup_requests/{requestId} {
+      allow get: if isValidId(requestId) && (isStaff() || resource.data.parentUid == request.auth.uid);
+      allow list: if isStaff() || (isSignedIn() && resource.data.parentUid == request.auth.uid);
+      allow create: if isValidId(requestId) && isSignedIn() && isValidTopupRequest(incoming()) && incoming().id == requestId && incoming().status == 'PENDING' && incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+        isKasir() || (isLinkedParentOf(incoming().studentId) && incoming().parentUid == request.auth.uid)
+      );
+      allow update: if isValidId(requestId) && isSignedIn() && isValidTopupRequest(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isSuperAdmin() ||
+        (existing().status == 'PENDING' && isAdminKantin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedBy', 'updatedAt']))
+      );
+      allow delete: if isValidId(requestId) && isSuperAdmin();
+    }
+
+    match /product_categories/{categoryId} {
+      allow get: if isValidId(categoryId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(categoryId) && isAdminKantin() && isValidCategory(incoming());
+      allow delete: if isValidId(categoryId) && isSuperAdmin();
+    }
+
+    match /products/{productId} {
+      allow get: if isValidId(productId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(productId) && (isAdminKantin() || isGudang()) && isValidProduct(incoming()) && incoming().id == productId && incoming().updatedAt == request.time;
+      allow update: if isValidId(productId) && isSignedIn() && isValidProduct(incoming()) && incoming().id == existing().id && incoming().updatedAt == request.time && (
+        isAdminKantin() ||
+        (isGudang() && incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'minStock', 'expiryDate', 'updatedAt'])) ||
+        (isKasir() && incoming().stock <= existing().stock && incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt']))
+      );
+      allow delete: if isValidId(productId) && isSuperAdmin();
+    }
+
+    match /inventory_movements/{movementId} {
+      allow get: if isValidId(movementId) && isStaff();
+      allow list: if isStaff();
+      allow create: if isValidId(movementId) && (isGudang() || isKasir()) && isValidInventoryMovement(incoming()) && incoming().id == movementId && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /sales/{saleId} {
+      allow get: if isValidId(saleId) && (isStaff() || isStudentSelf(resource.data.studentId) || isLinkedParentOf(resource.data.studentId));
+      allow list: if isStaff() || (isSignedIn() && (isStudentSelf(resource.data.studentId) || isLinkedParentOf(resource.data.studentId)));
+      allow create: if isValidId(saleId) && isKasir() && isValidSale(incoming()) && incoming().id == saleId && incoming().cashierUid == request.auth.uid && incoming().status == 'COMPLETED' && incoming().createdAt == request.time;
+      allow update: if isValidId(saleId) && isSignedIn() && isValidSale(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && (
+        isSuperAdmin() ||
+        (existing().status == 'COMPLETED' && isAdminKantin() && incoming().status in ['REFUNDED', 'REVERSED'] && incoming().diff(existing()).affectedKeys().hasOnly(['status']))
+      );
+      allow delete: if false;
+    }
+
+    match /cashier_shifts/{shiftId} {
+      allow get: if isValidId(shiftId) && isStaff();
+      allow list: if isStaff();
+      allow create: if isValidId(shiftId) && isKasir() && isValidShift(incoming()) && incoming().id == shiftId && incoming().cashierUid == request.auth.uid && incoming().status == 'OPEN' && incoming().startedAt == request.time;
+      allow update: if isValidId(shiftId) && isSignedIn() && isValidShift(incoming()) && incoming().id == existing().id && incoming().startedAt == existing().startedAt && (
+        isSuperAdmin() ||
+        (existing().status == 'OPEN' && isKasir() && existing().cashierUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['closingCash', 'expectedCash', 'cashVariance', 'totalTransactions', 'totalWalletSales', 'totalCashSales', 'status', 'notes', 'endedAt']))
+      );
+      allow delete: if false;
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && (isStaff() || resource.data.recipientUid == request.auth.uid);
+      allow list: if isSignedIn() && (isStaff() || resource.data.recipientUid == request.auth.uid);
+      allow create: if isValidId(notificationId) && isStaff() && isValidNotification(incoming()) && incoming().id == notificationId && incoming().createdAt == request.time;
+      allow update: if isValidId(notificationId) && isSignedIn() && isValidNotification(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && existing().recipientUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notificationId) && isSuperAdmin();
+    }
+
+    match /system_settings/{settingId} {
+      allow get: if isValidId(settingId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(settingId) && isSuperAdmin() && isValidSettings(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && (isSuperAdmin() || isBendahara());
+      allow list: if isSuperAdmin() || isBendahara();
+      allow create: if isValidId(logId) && isSignedIn() && isValidAuditLog(incoming()) && incoming().id == logId && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

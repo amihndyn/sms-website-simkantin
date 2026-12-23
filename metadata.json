@@ -1,0 +1,6 @@
+{
+  "name": "SIMKANTIN — SD Islam Al Ikhlas",
+  "description": "Sistem Informasi Manajemen Kantin Digital berbasis RFID untuk SD Islam Al Ikhlas dengan integrasi Firebase, POS kasir, dompet digital siswa, manajemen stok, dan portal orang tua.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
